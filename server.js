@@ -265,6 +265,7 @@ app.post('/api/extract',wrapped(auth),upload.single('file'),wrapped(async(req,re
       warning:'PDF dạng ảnh scan hoặc ký hiệu định dạng đặc biệt có thể trích xuất không đầy đủ. Vui lòng kiểm tra bản xem trước.'});
   } catch(err) { return fail(res,400,`Không đọc được file: ${err.message}`); }
 }));
+const initFlashDecks = require('./flash-decks')({app,q,one,me,wrapped,fail,uuid,now});
 app.get('/health',wrapped(async(req,res)=>{
   await q('SELECT 1');res.json({ok:true,storage:'postgresql'});
 }));
@@ -276,5 +277,5 @@ app.use((err,req,res,next)=>{
   fail(res,500,'Đã xảy ra lỗi máy chủ.');
 });
 const PORT=Number(process.env.PORT||3000);
-init().then(()=>app.listen(PORT,()=>console.log(`StudyHub PostgreSQL ready on port ${PORT}`)))
+init().then(initFlashDecks).then(()=>app.listen(PORT,()=>console.log(`StudyHub PostgreSQL ready on port ${PORT}`)))
   .catch(err=>{console.error('Database initialization failed:',err.message);process.exit(1);});

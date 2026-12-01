@@ -2,31 +2,26 @@
 const F={decks:[],draft:null,deck:null,items:[],i:0,flip:false,mode:'all',busy:false,typed:''};
 function fcCard(front='',back=''){return {id:newId(),front,back};}
 function fcParse(raw){
- const lines=raw.replace(/\r\n?/g,'\n').split('\n');
- if(!lines.some(l=>/^\s*(?:Đáp án(?: đúng)?|Trả lời|Answer|A)\s*[:：]/i.test(l))){
-  const out=[];let pending=[];
-  for(const line of lines){
-   const v=line.trim();if(!v)continue;
-   if(/^#{1,6}\s/.test(v)){if(pending.length)out.push(fcCard(pending.join('\n'),''));pending=[];continue;}
-   const numbered=v.replace(/^(?:Câu\s*)?\d+[.)]\s*/i,'');
-   const i=numbered.indexOf(':');
-   if(i>0){if(pending.length){out.push(fcCard(pending.join('\n'),''));pending=[];}out.push(fcCard(numbered.slice(0,i).trim(),numbered.slice(i+1).trim()));}
-   else pending.push(v);
-  }
-  if(pending.length)out.push(fcCard(pending.join('\n'),''));
-  return out;
- }
-
- const out=[];let c=null,answer=false;
+ const out=[];let card=null,side='front',topic='';
+ const flush=()=>{if(card){card.front=card.front.trim();card.back=card.back.trim();if(card.front)out.push(card);}card=null;side='front';};
+ const start=(v)=>{flush();card={...fcCard(),topic};const i=v.search(/[:：]/);if(i>0){card.front=v.slice(0,i);card.back=v.slice(i+1);side='back';}else card.front=v;};
  for(const line of raw.replace(/\r\n?/g,'\n').split('\n')){
-  const head=line.match(/^\s*(?:Câu(?:\s*hỏi)?\s*\d+\s*[.):\-–]|Question\s*\d+\s*[.):\-–]|Câu hỏi\s*:|Q\s*:)\s*(.*)$/i);
-  const a=line.match(/^\s*(?:Đáp án(?: đúng)?|Trả lời|Answer|A)\s*[:：]\s*(.*)$/i);
-  if(head){c=fcCard(head[1]);out.push(c);answer=false;}
-  else if(a&&c){c.back+=(c.back?'\n':'')+a[1];answer=true;}
-  else if(c){c[answer?'back':'front']+='\n'+line;}
-  else if(line.trim()){c=fcCard(line);out.push(c);answer=false;}
+  const v=line.trim();
+  if(!v){if(card)card[side]+='\n';continue;}
+  const heading=v.match(/^(?:#{1,6}\s+|[◆❖]\s*)(.+)$/);
+  if(heading){flush();topic=heading[1];continue;}
+  const q=v.match(/^(?:Câu(?:\s*hỏi)?\s*\d+\s*[.):\-–]|Question\s*\d+\s*[.):\-–]|Câu hỏi\s*:|Q\s*:)\s*(.*)$/i);
+  const a=v.match(/^(?:Đáp án(?: đúng)?|Trả lời|Answer|A)\s*[:：]\s*(.*)$/i);
+  if(q){flush();card={...fcCard(q[1]),topic};continue;}
+  if(a&&card){card.back+=(card.back.trim()?'\n':'')+a[1];side='back';continue;}
+  const n=v.match(/^\d+[.)]\s+(.+)$/);
+  if(n&&(!card||side==='front'||n[1].includes(':'))){start(n[1]);continue;}
+  if(!card){start(v);continue;}
+  if(side==='back'&&card.back.endsWith('\n')&&v.includes(':')&&!/^[•\-–]/.test(v)){start(v);continue;}
+  if(side==='front'&&!card.front.includes('\n')&&v.includes(':')&&card.front.endsWith('\n')){flush();start(v);continue;}
+  card[side]+='\n'+line;
  }
- return out.map(c=>({...c,front:c.front.trim(),back:c.back.trim()}));
+ flush();return out;
 }
 async function fcHome(){if(!S.user)return authPage();try{F.decks=(await api('/api/flash-decks')).decks;S.view='fc-home';fcList();}catch(e){t(e.message);}}
 function fcList(){layout('<div class="row between"><h2>Flashcard riêng</h2>'+btn('＋ Tạo bộ thẻ','fcNew()','primary')+'</div><input id="fc-search" placeholder="Tìm môn, chương, câu hỏi..." oninput="fcFilter(this.value)"><div class="grid section" id="fc-list"></div>');fcFilter('');}
@@ -36,7 +31,7 @@ function fcOpen(i){F.deck=F.decks[i];S.view='fc-detail';fcDetail();}
 function fcEdit(){F.draft=structuredClone(F.deck);S.view='fc-edit';fcEditor();}
 function fcEditor(){const d=F.draft;layout('<div class="content"><h2>Tạo / sửa bộ Flashcard</h2><div class="card">'+['title','subject','chapter'].map((k,i)=>'<label class="field"><span>'+['Tên bộ thẻ','Môn học','Chương'][i]+'</span><input value="'+safe(d[k])+'" oninput="F.draft.'+k+'=this.value"></label>').join('')+'<div class="notice">Dùng Câu 1. ... và Đáp án: ... cho nội dung nhiều dòng, hoặc Câu hỏi: đáp án trên từng dòng. Tiêu đề bắt đầu bằng #. Kiểm tra các dòng chưa tách được. Các thẻ thiếu đáp án cần kiểm tra. PDF scan, bảng và công thức có thể mất định dạng.</div><label class="field"><span>Tải Word DOCX, PDF, TXT</span><input type="file" accept=".docx,.pdf,.txt" onchange="fcUpload(this)"></label><textarea id="fc-raw" placeholder="Câu 1. ...&#10;Đáp án: ..."></textarea><div class="row">'+btn('Phân tích văn bản','fcImport()','soft')+btn('Thêm thủ công','fcAdd()')+'</div><label class="field"><span>Chuyển từ bộ trắc nghiệm</span><select id="fc-quiz"><option value="">Chọn bộ học</option>'+S.sets.map((x,i)=>'<option value="'+i+'">'+safe(x.title)+'</option>').join('')+'</select></label>'+btn('Nhập từ trắc nghiệm','fcConvert()')+'</div><div class="section">'+d.cards.map((c,i)=>'<div class="editq"><strong>Thẻ '+(i+1)+'</strong> '+(!c.back.trim()?'<span class="tag">Thiếu đáp án – kiểm tra</span>':'')+'<label class="field"><span>Câu hỏi</span><textarea oninput="F.draft.cards['+i+'].front=this.value">'+safe(c.front)+'</textarea></label><label class="field"><span>Đáp án</span><textarea oninput="F.draft.cards['+i+'].back=this.value">'+safe(c.back)+'</textarea></label><div class="row">'+btn('↑','fcReorder('+i+',-1)')+btn('↓','fcReorder('+i+',1)')+btn('Sao chép','fcCopy('+i+')')+btn('Xóa','fcRemove('+i+')','danger')+'</div></div>').join('')+'</div><div class="row">'+btn('Lưu bộ thẻ','fcSave()','primary')+btn('Hủy','fcHome()')+'</div></div>');}
 async function fcUpload(el){const file=el.files[0];if(!file)return;try{const fd=new FormData();fd.append('file',file);const r=await api('/api/extract','POST',fd);$('fc-raw').value=r.text;t(r.warning||'Kiểm tra nội dung trước khi phân tích.');}catch(e){t(e.message);}}
-function fcImport(){const raw=$('fc-raw').value;if(!raw.trim())return t('Chưa có nội dung.');F.draft.cards.push(...fcParse(raw));fcEditor();}
+function fcImport(){const raw=$('fc-raw').value;if(!raw.trim())return t('Chưa có nội dung.');const cards=fcParse(raw);if(!cards.length)return t('Không nhận diện được thẻ.');F.draft.cards.push(...cards);fcEditor();t('Đã nhận diện '+cards.length+' thẻ. Kiểm tra bản xem trước.');}
 function fcAdd(){F.draft.cards.push(fcCard());fcEditor();}
 function fcReorder(i,n){const a=F.draft.cards;if(i+n<0||i+n>=a.length)return;[a[i],a[i+n]]=[a[i+n],a[i]];fcEditor();}
 function fcCopy(i){const c=F.draft.cards[i];F.draft.cards.splice(i+1,0,fcCard(c.front,c.back));fcEditor();}

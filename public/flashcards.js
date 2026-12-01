@@ -2,6 +2,21 @@
 const F={decks:[],draft:null,deck:null,items:[],i:0,flip:false,mode:'all',busy:false,typed:''};
 function fcCard(front='',back=''){return {id:newId(),front,back};}
 function fcParse(raw){
+ const lines=raw.replace(/\r\n?/g,'\n').split('\n');
+ if(!lines.some(l=>/^\s*(?:Đáp án(?: đúng)?|Trả lời|Answer|A)\s*[:：]/i.test(l))){
+  const out=[];let pending=[];
+  for(const line of lines){
+   const v=line.trim();if(!v)continue;
+   if(/^#{1,6}\s/.test(v)){if(pending.length)out.push(fcCard(pending.join('\n'),''));pending=[];continue;}
+   const numbered=v.replace(/^(?:Câu\s*)?\d+[.)]\s*/i,'');
+   const i=numbered.indexOf(':');
+   if(i>0){if(pending.length){out.push(fcCard(pending.join('\n'),''));pending=[];}out.push(fcCard(numbered.slice(0,i).trim(),numbered.slice(i+1).trim()));}
+   else pending.push(v);
+  }
+  if(pending.length)out.push(fcCard(pending.join('\n'),''));
+  return out;
+ }
+
  const out=[];let c=null,answer=false;
  for(const line of raw.replace(/\r\n?/g,'\n').split('\n')){
   const head=line.match(/^\s*(?:Câu(?:\s*hỏi)?\s*\d+\s*[.):\-–]|Question\s*\d+\s*[.):\-–]|Câu hỏi\s*:|Q\s*:)\s*(.*)$/i);
@@ -19,7 +34,7 @@ function fcFilter(v){$('fc-list').innerHTML=F.decks.map((d,i)=>({d,i})).filter((
 function fcNew(){F.draft={title:'',subject:'',chapter:'',cards:[]};S.view='fc-edit';fcEditor();}
 function fcOpen(i){F.deck=F.decks[i];S.view='fc-detail';fcDetail();}
 function fcEdit(){F.draft=structuredClone(F.deck);S.view='fc-edit';fcEditor();}
-function fcEditor(){const d=F.draft;layout('<div class="content"><h2>Tạo / sửa bộ Flashcard</h2><div class="card">'+['title','subject','chapter'].map((k,i)=>'<label class="field"><span>'+['Tên bộ thẻ','Môn học','Chương'][i]+'</span><input value="'+safe(d[k])+'" oninput="F.draft.'+k+'=this.value"></label>').join('')+'<div class="notice">Dùng Câu 1. ... và Đáp án: ... để tách nội dung nhiều dòng. Các thẻ thiếu đáp án cần kiểm tra. PDF scan, bảng và công thức có thể mất định dạng.</div><label class="field"><span>Tải Word DOCX, PDF, TXT</span><input type="file" accept=".docx,.pdf,.txt" onchange="fcUpload(this)"></label><textarea id="fc-raw" placeholder="Câu 1. ...&#10;Đáp án: ..."></textarea><div class="row">'+btn('Phân tích văn bản','fcImport()','soft')+btn('Thêm thủ công','fcAdd()')+'</div><label class="field"><span>Chuyển từ bộ trắc nghiệm</span><select id="fc-quiz"><option value="">Chọn bộ học</option>'+S.sets.map((x,i)=>'<option value="'+i+'">'+safe(x.title)+'</option>').join('')+'</select></label>'+btn('Nhập từ trắc nghiệm','fcConvert()')+'</div><div class="section">'+d.cards.map((c,i)=>'<div class="editq"><strong>Thẻ '+(i+1)+'</strong> '+(!c.back.trim()?'<span class="tag">Thiếu đáp án – kiểm tra</span>':'')+'<label class="field"><span>Câu hỏi</span><textarea oninput="F.draft.cards['+i+'].front=this.value">'+safe(c.front)+'</textarea></label><label class="field"><span>Đáp án</span><textarea oninput="F.draft.cards['+i+'].back=this.value">'+safe(c.back)+'</textarea></label><div class="row">'+btn('↑','fcReorder('+i+',-1)')+btn('↓','fcReorder('+i+',1)')+btn('Sao chép','fcCopy('+i+')')+btn('Xóa','fcRemove('+i+')','danger')+'</div></div>').join('')+'</div><div class="row">'+btn('Lưu bộ thẻ','fcSave()','primary')+btn('Hủy','fcHome()')+'</div></div>');}
+function fcEditor(){const d=F.draft;layout('<div class="content"><h2>Tạo / sửa bộ Flashcard</h2><div class="card">'+['title','subject','chapter'].map((k,i)=>'<label class="field"><span>'+['Tên bộ thẻ','Môn học','Chương'][i]+'</span><input value="'+safe(d[k])+'" oninput="F.draft.'+k+'=this.value"></label>').join('')+'<div class="notice">Dùng Câu 1. ... và Đáp án: ... cho nội dung nhiều dòng, hoặc Câu hỏi: đáp án trên từng dòng. Tiêu đề bắt đầu bằng #. Kiểm tra các dòng chưa tách được. Các thẻ thiếu đáp án cần kiểm tra. PDF scan, bảng và công thức có thể mất định dạng.</div><label class="field"><span>Tải Word DOCX, PDF, TXT</span><input type="file" accept=".docx,.pdf,.txt" onchange="fcUpload(this)"></label><textarea id="fc-raw" placeholder="Câu 1. ...&#10;Đáp án: ..."></textarea><div class="row">'+btn('Phân tích văn bản','fcImport()','soft')+btn('Thêm thủ công','fcAdd()')+'</div><label class="field"><span>Chuyển từ bộ trắc nghiệm</span><select id="fc-quiz"><option value="">Chọn bộ học</option>'+S.sets.map((x,i)=>'<option value="'+i+'">'+safe(x.title)+'</option>').join('')+'</select></label>'+btn('Nhập từ trắc nghiệm','fcConvert()')+'</div><div class="section">'+d.cards.map((c,i)=>'<div class="editq"><strong>Thẻ '+(i+1)+'</strong> '+(!c.back.trim()?'<span class="tag">Thiếu đáp án – kiểm tra</span>':'')+'<label class="field"><span>Câu hỏi</span><textarea oninput="F.draft.cards['+i+'].front=this.value">'+safe(c.front)+'</textarea></label><label class="field"><span>Đáp án</span><textarea oninput="F.draft.cards['+i+'].back=this.value">'+safe(c.back)+'</textarea></label><div class="row">'+btn('↑','fcReorder('+i+',-1)')+btn('↓','fcReorder('+i+',1)')+btn('Sao chép','fcCopy('+i+')')+btn('Xóa','fcRemove('+i+')','danger')+'</div></div>').join('')+'</div><div class="row">'+btn('Lưu bộ thẻ','fcSave()','primary')+btn('Hủy','fcHome()')+'</div></div>');}
 async function fcUpload(el){const file=el.files[0];if(!file)return;try{const fd=new FormData();fd.append('file',file);const r=await api('/api/extract','POST',fd);$('fc-raw').value=r.text;t(r.warning||'Kiểm tra nội dung trước khi phân tích.');}catch(e){t(e.message);}}
 function fcImport(){const raw=$('fc-raw').value;if(!raw.trim())return t('Chưa có nội dung.');F.draft.cards.push(...fcParse(raw));fcEditor();}
 function fcAdd(){F.draft.cards.push(fcCard());fcEditor();}
